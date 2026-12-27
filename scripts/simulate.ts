@@ -21,6 +21,7 @@ const { values: args } = parseArgs({
     secret: { type: 'string', default: process.env.WEBHOOK_SECRET ?? 'whsec_aiopen_r2_test' },
   },
 });
+const base = args.url.replace(/\/+$/, '');
 const ORDERS = Number(args.orders);
 const RIDERS = Number(args.riders);
 const SECONDS = Number(args.seconds);
@@ -38,7 +39,7 @@ const failures = new Map<string, number>();
 async function api(method: string, path: string, token?: string, body?: unknown, headers = {}) {
   const started = performance.now();
   try {
-    const response = await fetch(args.url + path, {
+    const response = await fetch(base + path, {
       method,
       headers: {
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
@@ -152,7 +153,7 @@ async function runRider(rider: Actor): Promise<void> {
 
 /** Follows one order's live stream and counts what arrives. */
 async function watchOneOrder(customer: Actor, orderId: string) {
-  const response = await fetch(`${args.url}/api/orders/${orderId}/track`, {
+  const response = await fetch(`${base}/api/orders/${orderId}/track`, {
     headers: { authorization: `Bearer ${customer.token}` },
   });
   const counts: Record<string, number> = {};
@@ -169,7 +170,7 @@ const percentile = (values: number[], p: number) =>
 
 // ---------------------------------------------------------------- the run
 
-console.log(`${ORDERS} orders over ${SECONDS} s, ${RIDERS} riders, against ${args.url}`);
+console.log(`${ORDERS} orders over ${SECONDS} s, ${RIDERS} riders, against ${base}`);
 const made = await api('POST', '/api/eval/actors', undefined, {
   riders: RIDERS, restaurants: 10, customers: 20, near: CENTRE, rider_capacity: CAPACITY,
 });

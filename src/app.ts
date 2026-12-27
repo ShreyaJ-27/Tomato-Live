@@ -31,6 +31,8 @@ export async function buildApp(services: ServiceName[] = config.services): Promi
     // Only warnings and errors: a log line per ping would cost more CPU than the ping.
     logger: config.NODE_ENV === 'test' ? false : { level: 'warn' },
     trustProxy: true,
+    // A base URL pasted with a slash at the end gives "//api/orders". Accept it.
+    routerOptions: { ignoreDuplicateSlashes: true, ignoreTrailingSlash: true },
     bodyLimit: 100_000,
     genReqId: () => crypto.randomUUID(),
   });

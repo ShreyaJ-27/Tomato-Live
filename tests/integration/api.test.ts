@@ -50,6 +50,11 @@ describe('auth, roles and errors', () => {
     }
   });
 
+  it('accepts doubled and trailing slashes in the address', async () => {
+    expect((await call('POST', '//api/eval/actors', undefined, { riders: 1 })).status).toBe(200);
+    expect((await call('GET', '/health/')).status).toBe(200);
+  });
+
   it('serves OpenAPI docs with every contract route', async () => {
     const { body } = await call('GET', '/docs/json');
     for (const path of [
