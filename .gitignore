@@ -1,5 +1,7 @@
 node_modules/
 dist/
+web/**/*.br
+web/**/*.gz
 .env
 .env.*
 !.env.example

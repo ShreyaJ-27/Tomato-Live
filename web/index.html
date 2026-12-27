@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tomato Live</title>
+<meta name="description" content="Order dispatch and live tracking for a food delivery city. Cook an order, watch the nearest rider get it, and try to break it.">
+<meta name="theme-color" content="#2a12f5">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/gabarito-v6.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="vendor/three-0.170.0.module.min.js">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#api">Skip the city</a>
+
+<nav class="nav" aria-label="Sections">
+  <a class="brand" href="#city">Tomato Live</a>
+  <div class="links">
+    <a href="#api">Use the API</a>
+    <a href="#seats">Four seats</a>
+    <a href="#lab">Break it</a>
+    <a href="#behind">Behind the scenes</a>
+    <a href="#brief">The brief</a>
+    <a href="/docs">API docs</a>
+  </div>
+  <button id="calls-open" type="button" aria-expanded="false" aria-controls="calls">API calls <b id="calls-count">0</b></button>
+</nav>
+
+<aside id="calls" class="calls" hidden aria-label="Requests this page has sent">
+  <header><h2>What this page sent</h2><button id="calls-close" type="button">Close</button></header>
+  <p>Every button here uses the public API. Newest first.</p>
+  <ol id="calls-list"></ol>
+</aside>
+
+<main>
+<section id="city" class="hero">
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <svg id="flat" class="flat" hidden aria-hidden="true"></svg>
+  <div class="say">
+    <h1>Lunch, at city speed</h1>
+    <p>Eight riders, three kitchens, one live backend. Cook an order and it goes to the nearest free rider.</p>
+  </div>
+  <div class="go">
+    <button id="cook" class="hot" type="button" disabled>Cook an order</button>
+    <button id="rush" class="light" type="button" disabled>Start lunch rush</button>
+    <a class="button line" href="#api">Use the API</a>
+  </div>
+  <div class="ticket">
+    <div class="eta"><b id="t-eta">Hello</b><span id="t-status"></span></div>
+    <p id="t-text" role="status" aria-live="polite">Setting the table.</p>
+    <div class="steps" id="t-steps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <p class="fine" id="t-fine"></p>
+  </div>
+</section>
+
+<section id="api" class="api">
+  <div class="wrap">
+    <div class="intro"><h2>Call the backend yourself</h2>
+      <p class="lead">The API is the product, and this site is one client of it. Walk an order through every route, edit any request, or use your own tools.</p></div>
+    <div class="access">
+      <div class="url"><span>Base URL</span><code id="base-url"></code><button id="copy-url" type="button">Copy</button></div>
+      <a class="button" href="/docs">OpenAPI docs</a><a class="button" href="/docs/json">OpenAPI JSON</a><a class="button" href="/health/ready">Health</a><a class="button" href="https://github.com/ShreyaJ-27/Tomato-Live">Code on GitHub</a>
+    </div>
+    <div class="console">
+      <div class="c-steps" id="c-steps"></div>
+      <div class="c-main">
+        <div class="c-line"><b id="c-method">POST</b><label class="sr" for="c-path">Path</label><input id="c-path" spellcheck="false" autocomplete="off"></div>
+        <p class="c-as" id="c-as"></p>
+        <div id="c-body-box"><label class="sr" for="c-body">Request body</label><textarea id="c-body" rows="8" spellcheck="false"></textarea></div>
+        <div class="c-go"><button id="c-send" class="hot" type="button">Send request</button><button id="c-copy" class="light" type="button">Copy as curl</button></div>
+      </div>
+      <div class="c-out"><strong id="c-status" role="status"></strong><pre id="c-response" tabindex="0" aria-label="Response"></pre></div>
+    </div>
+    <div class="logins"><p>Test logins, password <code>tomato-demo</code>. Press one to get its token.</p><div id="logins"></div></div>
+  </div>
+</section>
+
+<section id="seats" class="seats">
+  <div class="wrap">
+    <div class="intro"><h2>One city, four seats</h2>
+      <p class="lead">Order as the customer, then play each person in turn. All four screens are live and share the same order.</p></div>
+    <div class="tabs" role="tablist" aria-label="Seats">
+      <button role="tab" type="button" data-seat="customer" aria-selected="true">Customer</button>
+      <button role="tab" type="button" data-seat="kitchen" aria-selected="false">Kitchen</button>
+      <button role="tab" type="button" data-seat="rider" aria-selected="false">Rider</button>
+      <button role="tab" type="button" data-seat="ops" aria-selected="false">Ops</button>
+    </div>
+    <div class="phones" id="phones" data-show="customer">
+      <article class="phone customer" data-seat="customer">
+        <h3>Customer</h3>
+        <div class="fill" id="customer-main"></div>
+        <svg id="mini" class="mini" hidden role="img" aria-label="Map with your rider"></svg>
+        <div id="chat" class="chat" hidden>
+          <p id="answer" class="bubble" role="status" aria-live="polite" hidden></p>
+          <div class="asks">
+            <button type="button" data-ask="Where is my order?">Where is it?</button>
+            <button type="button" data-ask="Why is it late?">Why is it late?</button>
+          </div>
+          <form id="ask"><label class="sr" for="question">Ask about your order</label><input id="question" maxlength="300" placeholder="Ask anything" autocomplete="off"><button type="submit">Ask</button></form>
+        </div>
+      </article>
+      <article class="phone kitchen" data-seat="kitchen"><h3>Kitchen</h3><div class="fill" id="kitchen-main"></div></article>
+      <article class="phone rider" data-seat="rider"><h3>Rider</h3><div class="fill" id="rider-main"></div></article>
+      <article class="phone ops" data-seat="ops"><h3>Ops</h3><div class="fill" id="ops-main"></div></article>
+    </div>
+  </div>
+</section>
+
+<section id="lab" class="lab">
+  <div class="wrap">
+    <div class="intro"><h2>Go on, try to break it</h2>
+      <p class="lead">Each button sends real requests to the live API and shows what came back.</p></div>
+    <div class="bench">
+      <div class="tests" id="tests"></div>
+      <div class="result" id="result" aria-live="polite">
+        <strong id="r-title"></strong>
+        <div class="dots" id="r-dots" aria-hidden="true"></div>
+        <div id="r-text"></div>
+        <ol class="lines" id="r-lines"></ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="behind" class="behind">
+  <div class="wrap">
+    <div class="intro"><h2>The orders stay safe</h2>
+      <p class="lead">This is your visit, live. Each dot is a request from this page. Send a bad one and watch it bounce at the gate.</p></div>
+    <div class="flow">
+      <svg id="pipes" aria-hidden="true"></svg>
+      <div id="stations"></div>
+      <div class="sends"><button class="good" id="send-good" type="button">Send a good request</button><button class="bad" id="send-bad" type="button">Send a fake payment</button></div>
+    </div>
+    <div class="told">
+      <div id="station-text" aria-live="polite"></div>
+      <dl class="numbers">
+        <div><dd id="n-sent">0</dd><dt>requests this visit</dt></div>
+        <div><dd id="n-refused">0</dd><dt>refused at the gate</dt></div>
+        <div><dd id="n-ms">–</dd><dt>middle response time</dt></div>
+        <div><dd id="n-left">–</dd><dt>left this minute on the last route used</dt></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="brief" class="brief">
+  <div class="wrap">
+    <h2>Everything in the brief, and where to see it</h2>
+    <div class="rows" id="rows"></div>
+    <p class="after">The full test is a script: 300 orders in 2 minutes, 100 riders. On this server it finished with every order delivered, no order given to two riders and no rider over capacity. The <a href="https://github.com/ShreyaJ-27/Tomato-Live#tests">README</a> shows how to run it.</p>
+  </div>
+</section>
+</main>
+
+<footer class="foot"><div class="wrap">
+  <strong>Tomato Live</strong>
+  <p>A backend by Shreya Jha for the Round 2 build challenge.</p>
+  <div><a href="/docs">API docs</a><a href="https://github.com/ShreyaJ-27/Tomato-Live">Code on GitHub</a><a href="https://github.com/ShreyaJ-27/Tomato-Live/blob/main/ARCHITECTURE.md">Architecture</a><a href="/health/ready">Health</a></div>
+</div></footer>
+
+<noscript><p class="noscript">This page needs JavaScript. The API works without it: see the <a href="/docs">API docs</a>.</p></noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

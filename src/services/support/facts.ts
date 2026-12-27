@@ -1,6 +1,7 @@
 import { pool } from '../../shared/db.js';
 import type { OrderRow } from '../order/orders.js';
-import { loadTrackedOrder, riderPositionOf, trackingView } from '../tracking/view.js';
+import { getPosition, type RiderPosition } from '../location/store.js';
+import { loadTrackedOrder, riderPositionOf, type TrackedOrder, trackingView } from '../tracking/view.js';
 import { classifyDelay } from './delay.js';
 
 /** Everything support may say about an order, read from the live data. */
@@ -20,19 +21,7 @@ export async function loadFacts(order: OrderRow, now = new Date()) {
     ),
   ]);
 
-  const delay = classifyDelay({
-    status: tracked.status,
-    createdAt: tracked.created_at,
-    promisedAt: tracked.promised_at,
-    acceptedAt: tracked.accepted_at,
-    readyAt: tracked.ready_at,
-    assignedAt: tracked.assigned_at,
-    deliveredAt: tracked.delivered_at,
-    prepMinutes: tracked.prep_minutes,
-    unansweredOffers: offers.rows[0]?.unanswered ?? 0,
-    riderOnline: position?.online ?? false,
-    etaAt: view.eta_at ? new Date(view.eta_at) : null,
-  }, now);
+  const delay = delayOf(tracked, offers.rows[0]?.unanswered ?? 0, position, view, now);
 
   return {
     order_id: tracked.id,
@@ -47,6 +36,51 @@ export async function loadFacts(order: OrderRow, now = new Date()) {
   };
 }
 export type Facts = Awaited<ReturnType<typeof loadFacts>>;
+
+/**
+ * Delay reasons for many orders at once, for ops. One query for all of them, then Redis
+ * only for riders who are still carrying something.
+ */
+export async function classifyRecentOrders(limit: number, now = new Date()) {
+  const { rows } = await pool.query<TrackedOrder & { unanswered: number }>(
+    `SELECT o.*, r.prep_minutes, json_build_object('lat', r.lat, 'lng', r.lng) AS restaurant,
+            (SELECT count(*)::int FROM offers f
+              WHERE f.order_id = o.id AND f.status IN ('EXPIRED', 'DECLINED')) AS unanswered
+       FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
+      WHERE o.created_at > now() - interval '24 hours'
+      ORDER BY o.created_at DESC LIMIT $1`,
+    [limit],
+  );
+  const carrying = rows.filter((o) => o.rider_id && (o.status === 'READY' || o.status === 'PICKED_UP'));
+  const riderIds = [...new Set(carrying.map((o) => o.rider_id!))];
+  const found = await Promise.all(riderIds.map((id) => getPosition(id)));
+  const positions = new Map(riderIds.map((id, i) => [id, found[i] ?? null]));
+
+  return rows.map((order) => {
+    const position = positions.get(order.rider_id ?? '') ?? null;
+    const view = trackingView(order, position, now);
+    return { order_id: order.id, status: order.status, ...delayOf(order, order.unanswered, position, view, now) };
+  });
+}
+
+function delayOf(
+  order: TrackedOrder, unansweredOffers: number, position: RiderPosition | null,
+  view: ReturnType<typeof trackingView>, now: Date,
+) {
+  return classifyDelay({
+    status: order.status,
+    createdAt: order.created_at,
+    promisedAt: order.promised_at,
+    acceptedAt: order.accepted_at,
+    readyAt: order.ready_at,
+    assignedAt: order.assigned_at,
+    deliveredAt: order.delivered_at,
+    prepMinutes: order.prep_minutes,
+    unansweredOffers,
+    riderOnline: position?.online ?? false,
+    etaAt: view.eta_at ? new Date(view.eta_at) : null,
+  }, now);
+}
 
 /** The tools the model may call. None takes an order id: the server has already fixed it. */
 export const TOOLS = {

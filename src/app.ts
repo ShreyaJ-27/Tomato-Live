@@ -8,6 +8,7 @@ import { config, type ServiceName } from './shared/config.js';
 import { pool } from './shared/db.js';
 import { AppError } from './shared/errors.js';
 import { redis } from './shared/redis.js';
+import { siteRoutes } from './site.js';
 import { dispatchRoutes } from './services/dispatch/routes.js';
 import { identityRoutes } from './services/identity/routes.js';
 import { locationRoutes } from './services/location/routes.js';
@@ -54,7 +55,7 @@ export async function buildApp(services: ServiceName[] = config.services): Promi
   handleErrors(app);
   await addDocs(app);
 
-  app.get('/', { schema: { hide: true } }, async () => ({
+  app.get('/api', { schema: { hide: true } }, async () => ({
     name: 'Tomato Live', docs: '/docs', health: '/health', services,
   }));
   // The uptime monitor calls /health, so it stays cheap. /health/ready checks the databases.
@@ -67,6 +68,7 @@ export async function buildApp(services: ServiceName[] = config.services): Promi
     });
 
   for (const service of services) await app.register(ROUTES[service]);
+  if (services.includes('identity')) await app.register(siteRoutes); // the demo site, at /
   return app;
 }
 

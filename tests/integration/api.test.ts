@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEMO_PASSWORD, seedDemoAccounts } from '../../src/services/identity/service.js';
 import { pool } from '../../src/shared/db.js';
-import { type Actor, actors, adminToken, call, newOrder, paid, setStatus, start, webhook } from './helpers.js';
+import { type Actor, actors, adminToken, app, call, newOrder, paid, setStatus, start, webhook } from './helpers.js';
 
 let stop: () => Promise<void>;
 let customer: Actor, stranger: Actor, restaurant: Actor, rider: Actor;
@@ -59,6 +59,26 @@ describe('auth, roles and errors', () => {
       expect(Object.keys(body)).toEqual(['error']);
       expect(Object.keys(body.error).sort()).toEqual(['code', 'details', 'message', 'request_id']);
     }
+  });
+
+  it('puts test restaurants at exact places when asked', async () => {
+    const place = { lat: 12.9, lng: 77.5 };
+    const { body } = await call('POST', '/api/eval/actors', undefined, { restaurants: 1, restaurant_locations: [place] });
+    const { rows } = await pool.query('SELECT lat, lng FROM restaurants WHERE id = $1', [body.restaurants[0].id]);
+    expect(rows[0]).toEqual(place);
+  });
+
+  it('serves the demo site at /, without shadowing the API', async () => {
+    const page = await app.inject({ method: 'GET', url: '/' });
+    expect(page.headers['content-type']).toContain('text/html');
+    expect(page.body).toContain('<title>Tomato Live</title>');
+    for (const file of ['/style.css', '/js/main.js', '/vendor/three-0.170.0.module.min.js', '/fonts/gabarito-v6.woff2']) {
+      expect((await app.inject({ method: 'GET', url: file })).statusCode).toBe(200);
+    }
+    for (const secret of ['/.env', '/../.env', '/..%2f.env', '/package.json']) {
+      expect((await app.inject({ method: 'GET', url: secret })).statusCode).toBe(404);
+    }
+    expect((await call('GET', '/api/nothing')).body.error.code).toBe('NOT_FOUND');
   });
 
   it('accepts doubled and trailing slashes in the address', async () => {

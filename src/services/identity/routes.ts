@@ -86,6 +86,8 @@ export async function identityRoutes(instance: FastifyInstance): Promise<void> {
           customers: count,
           near: pointSchema.optional(),
           rider_capacity: z.number().int().min(1).max(10).default(2),
+          restaurant_locations: z.array(pointSchema).max(50).optional()
+            .describe('Optional exact places, used by the demo site. Otherwise random, near the point.'),
         }),
         response: {
           200: z.object({

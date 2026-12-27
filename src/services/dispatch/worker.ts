@@ -29,6 +29,11 @@ export async function sweepWaitingOrders(): Promise<void> {
        FROM orders o
       WHERE o.status = 'READY' AND o.rider_id IS NULL
         AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id = o.id AND f.status = 'PENDING')
+        -- After a minute without a rider, look every 10 s and not every 2 s. The hash spreads
+        -- those orders out, so a pile of old ones never slows down the new ones.
+        AND (o.ready_at > now() - interval '1 minute'
+             OR mod(floor(extract(epoch FROM now()) / 2)::int + hashtext(o.id::text), 5) = 0
+             OR o.ready_at < now() - $1 * interval '1 minute')
       ORDER BY o.ready_at LIMIT 200`,
     [config.DISPATCH_GIVE_UP_MINUTES],
   );

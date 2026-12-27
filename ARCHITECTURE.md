@@ -141,7 +141,7 @@ Every transaction locks the order first and one rider last. The reservation uses
 
 ### When Redis or the worker fails
 
-The queue is a fast path, not the record of what needs doing. The sweep finds READY orders without an open offer, and offers past their time, directly in Postgres. A test wipes Redis mid-order and checks that the order is still offered.
+The queue is a fast path, not the record of what needs doing. The sweep finds READY orders without an open offer, and offers past their time, directly in Postgres. An order that has waited more than a minute is retried every 10 seconds and not every 2, so old ones never slow down new ones. A test wipes Redis mid-order and checks that the order is still offered.
 
 ### Batching and surge
 
@@ -209,6 +209,32 @@ flowchart TD
 ```
 
 The tools take no order id, so no prompt can reach another customer's order. Delay reasons come from rules in [`delay.ts`](src/services/support/delay.ts) and not from the model, so ops gets the same answer every time.
+
+## Demo site
+
+```mermaid
+flowchart LR
+  subgraph browser["Visitor's browser"]
+    world["world.js<br/>plays customers, kitchens, riders"]
+    city["city.js or flatmap.js<br/>draws the city"]
+    seats["console.js, seats.js, lab.js, behind.js<br/>the sections"]
+    world --> city
+    world --> seats
+  end
+  world -- "public API calls" --> api["Tomato Live API"]
+  api -- "tracking stream" --> world
+```
+
+The site in `web/` is plain HTML, CSS and JavaScript modules, with no framework and no build step beyond compressing the files. It is served by the same process, so there is one link and no cross-origin setup.
+
+How it stays light on a small server:
+
+- The server only sends files, already compressed. Library and font files are cached for a year.
+- Riders ping every 5 seconds, and faster only while on a job. Offers are fetched only while an order is waiting for a rider.
+- A hidden tab stops at once, and an untouched one after 8 minutes.
+- Each visit works in its own area, so visitors never compete for riders. Test orders nobody will deliver are cancelled.
+
+A strict Content-Security-Policy allows scripts from this site only.
 
 ## Trade-offs
 

@@ -9,7 +9,7 @@ import { errors, ORDER_STATUSES } from '../../shared/schemas.js';
 import { assertCanView, findOrder, type OrderRow } from '../order/orders.js';
 import { isGrounded, templateAnswer } from './answer.js';
 import { DELAY_REASONS, type DelayReason } from './delay.js';
-import { type Facts, loadFacts } from './facts.js';
+import { classifyRecentOrders, type Facts, loadFacts } from './facts.js';
 import { askModel } from './llm.js';
 
 const reasons = Object.keys(DELAY_REASONS) as [DelayReason, ...DelayReason[]];
@@ -108,22 +108,9 @@ export async function supportRoutes(instance: FastifyInstance): Promise<void> {
       },
     },
   }, async () => {
-    const { rows } = await pool.query<OrderRow>(
-      `SELECT * FROM orders WHERE created_at > now() - interval '24 hours'
-        ORDER BY created_at DESC LIMIT 200`,
-    );
+    const orders = await classifyRecentOrders(200);
     const byReason: Record<string, number> = {};
-    const late = [];
-    // Five at a time: quick enough, and it leaves database connections for live requests.
-    for (let i = 0; i < rows.length; i += 5) {
-      for (const facts of await Promise.all(rows.slice(i, i + 5).map((order) => loadFacts(order)))) {
-        const { reason, minutes_late } = facts.delay;
-        byReason[reason] = (byReason[reason] ?? 0) + 1;
-        if (reason !== 'ON_TIME') {
-          late.push({ order_id: facts.order_id, status: facts.status, reason, minutes_late });
-        }
-      }
-    }
-    return { checked: rows.length, by_reason: byReason, orders: late };
+    for (const { reason } of orders) byReason[reason] = (byReason[reason] ?? 0) + 1;
+    return { checked: orders.length, by_reason: byReason, orders: orders.filter((o) => o.reason !== 'ON_TIME') };
   });
 }

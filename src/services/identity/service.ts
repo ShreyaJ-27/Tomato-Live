@@ -125,6 +125,7 @@ export interface EvalRequest {
   customers: number;
   near?: Point;
   rider_capacity: number;
+  restaurant_locations?: Point[];
 }
 
 /** Test hook: creates many actors at once and returns a token for each. */
@@ -139,7 +140,7 @@ export async function createEvalActors(input: EvalRequest) {
     );
 
     const restaurants = await insertUsers(tx, 'restaurant', input.restaurants);
-    const places = restaurants.map(() => randomNear(near, 1));
+    const places = restaurants.map((_, i) => input.restaurant_locations?.[i] ?? randomNear(near, 1));
     await tx.query(
       `INSERT INTO restaurants (id, lat, lng, allow_custom_items)
        SELECT id, lat, lng, true

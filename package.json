@@ -21,6 +21,7 @@
     "simulate": "tsx --env-file-if-exists=.env scripts/simulate.ts"
   },
   "dependencies": {
+    "@fastify/static": "^11.0.0",
     "@fastify/swagger": "^9.10.0",
     "@fastify/swagger-ui": "^6.1.5",
     "bullmq": "^6.9.3",

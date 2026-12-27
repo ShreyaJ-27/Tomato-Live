@@ -4,10 +4,27 @@
 
 Order dispatch and live tracking backend for a food delivery app. When food is ready, the nearest free rider gets an offer within seconds. No order can go to two riders, no rider can be overloaded, and the customer watches the rider move live with an ETA.
 
-**Live:** <https://tomato-live-56qo.onrender.com> ([API docs](https://tomato-live-56qo.onrender.com/docs), [health](https://tomato-live-56qo.onrender.com/health/ready))
+**Live demo:** <https://tomato-live-56qo.onrender.com>, no sign-up needed ([API docs](https://tomato-live-56qo.onrender.com/docs), [health](https://tomato-live-56qo.onrender.com/health/ready))
 
 **Stack:** Node.js 22, TypeScript, Fastify, Postgres, Redis, BullMQ, Zod, Groq.
 **Design:** [ARCHITECTURE.md](ARCHITECTURE.md). **API docs:** `/docs` on the running server.
+
+## The demo site
+
+The front page is a playable view of the backend. It uses only the public API, and works in an incognito window, on laptops and on phones.
+
+| Section | What you can do |
+| --- | --- |
+| Live city | Cook an order or start a 10-order rush. The nearest of eight riders gets each offer. The ticket shows only what arrives over the tracking stream |
+| Use the API | Walk an order through every contract route, edit any request, see the raw response, copy it as curl, or sign in with a test login |
+| Four seats | Play the customer, kitchen, rider and ops screens on one shared order, and ask the AI about it |
+| Break it | Eight tests with real requests: 50 identical orders, forged payments, ten orders for one rider, a late accept, and more |
+| Behind the scenes | Your own requests moving through the backend, live |
+| The brief | Each requirement, with a button that shows it working |
+
+Your browser plays the people: it sends the riders' positions, the kitchen's updates and the signed payment. Every decision (who gets an offer, which status is legal, the ETA) is made by the server. Each visit gets its own test users in its own area.
+
+If 3D is not available or too slow, the same data shows on a flat map. Add `?flat` to the address to see it.
 
 ## Test logins
 
@@ -39,6 +56,7 @@ Everything below is done and was checked on the live link with `npm run smoke` a
 | G2 | Simulator: 200 orders, 100 riders | Done | `scripts/simulate.ts` | run it yourself, below |
 | Bonus | Batching two orders on one route | Done | Riders already going to that restaurant are asked first | `dispatch-races.test.ts` |
 | Bonus | Surge-aware assignment | Done | Wider search when waiting orders outnumber free slots; `GET /api/ops/surge` | `dispatch-races.test.ts` |
+| Extra | Demo site for all of the above | Done | Static files in `web/`, 3D made in code with Three.js | `api.test.ts`, and by hand in Chromium at five screen sizes |
 | Bonus | Rate limiting | Done | Per user, in Redis, with `X-RateLimit-*` headers | `api.test.ts` |
 
 ## Run it
@@ -146,7 +164,12 @@ The simulator double-taps every accept, ignores 5% of offers, and fails if any o
 - The free web service sleeps after 15 idle minutes, so an uptime monitor calls `/health`.
 - If a rider disappears after accepting, ops is told (`RIDER_OFFLINE`) but the order is not reassigned.
 - ETA uses straight-line distance with a road factor, not real routes.
+- The demo site was tested in Chromium only. It uses standard features, but Safari and Firefox were not run.
 - Anonymous rate limits trust `X-Forwarded-For`, which a caller can fake. Signed-in limits use the user id.
+
+## Credits
+
+The site includes [Three.js](https://threejs.org) (MIT) and the [Gabarito](https://fonts.google.com/specimen/Gabarito) typeface (OFL). Their licences are next to the files in `web/`.
 
 ## AI usage log
 
@@ -154,7 +177,7 @@ The challenge allows any AI tool. This is what was used and for what.
 
 | Tool | Used for |
 | --- | --- |
-| Claude | Writing the code, tests, scripts, documentation, audits and fixing the problems below |
+| Claude | System design, writing the code, the demo site, tests, scripts and these documents, and finding and fixing the problems below |
 | Groq (`openai/gpt-oss-20b`) | Not a coding tool here: it answers support questions at run time |
 
 Problems that testing found, and what changed:
@@ -166,3 +189,6 @@ Problems that testing found, and what changed:
 | CPU profiling at 0.1 CPU | Verifying the same token on every ping was costly | Verified tokens are remembered until they expire |
 | Smoke test | A rider waiting at a door made the ETA jump to 56 minutes | Standing still no longer counts as speed |
 | Simulator on the live link | A base URL ending in `/` gave 404s | Extra slashes are accepted |
+| Browser test of the site | The offer countdown redrew the card each second and could swallow a click on Accept | Only the number is redrawn |
+| Review of the ops report | It ran about 800 queries for 200 orders | One query, plus Redis for riders still carrying something |
+| Review of the sweep | A pile of old unassigned orders was retried every 2 s | After a minute they are retried every 10 s, spread out |
