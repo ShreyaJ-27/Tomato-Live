@@ -1,0 +1,35 @@
+# Render Blueprint: creates the app and Redis together. Dashboard > New > Blueprint.
+services:
+  - type: keyvalue
+    name: tomato-redis
+    plan: free
+    region: singapore
+    maxmemoryPolicy: noeviction # the queue must never lose jobs to eviction
+    ipAllowList: [] # reachable only from inside Render
+
+  - type: web
+    name: tomato-live
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: REDIS_URL
+        fromService: { type: keyvalue, name: tomato-redis, property: connectionString }
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SERVICES
+        value: all
+      - key: EVAL_MODE
+        value: "true"
+      # Render asks for these when the Blueprint is first applied.
+      - key: DATABASE_URL
+        sync: false
+      - key: WEBHOOK_SECRET
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
