@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEMO_PASSWORD, seedDemoAccounts } from '../../src/services/identity/service.js';
 import { pool } from '../../src/shared/db.js';
 import { type Actor, actors, adminToken, call, newOrder, paid, setStatus, start, webhook } from './helpers.js';
 
@@ -26,6 +27,16 @@ describe('auth, roles and errors', () => {
     expect(login.body.token).toBeTypeOf('string');
     const wrong = await call('POST', '/api/auth/login', undefined, { ...account, password: 'nope-nope' });
     expect(wrong.status).toBe(401);
+  });
+
+  it('has a working demo login for every role, and seeding twice is harmless', async () => {
+    await seedDemoAccounts();
+    for (const role of ['customer', 'restaurant', 'rider', 'admin']) {
+      const { body } = await call('POST', '/api/auth/login', undefined, {
+        email: `${role}@demo.tomato.dev`, password: DEMO_PASSWORD,
+      });
+      expect(body.role).toBe(role);
+    }
   });
 
   it('never lets anyone register as admin', async () => {
@@ -62,6 +73,7 @@ describe('auth, roles and errors', () => {
       '/api/riders/{id}/location', '/api/riders/{id}/offers', '/api/riders/{id}/offers/{offerId}/accept',
       '/api/payments/webhook', '/api/support/ask', '/api/eval/actors',
     ]) expect(body.paths).toHaveProperty([path]);
+    expect(body.paths['/api/payments/webhook'].post.requestBody).toBeDefined();
   });
 });
 

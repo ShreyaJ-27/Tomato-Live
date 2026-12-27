@@ -84,6 +84,41 @@ export async function seedAdmin(): Promise<void> {
   );
 }
 
+export const DEMO_PASSWORD = 'tomato-demo';
+
+/** Four ready-made logins for reviewers, one per role. Only created with EVAL_MODE on. */
+export async function seedDemoAccounts(): Promise<void> {
+  const passwordHash = await hashPassword(DEMO_PASSWORD);
+  const { lat, lng } = DEFAULT_CENTRE;
+  await transaction(async (tx) => {
+    const id = async (role: Role) => {
+      const { rows } = await tx.query<{ id: string }>(
+        `INSERT INTO users (role, name, email, password_hash, home_lat, home_lng)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash RETURNING id`,
+        [role, `Demo ${role}`, `${role}@demo.tomato.dev`, passwordHash, lat + 0.015, lng + 0.01],
+      );
+      return rows[0]!.id;
+    };
+    await id('customer');
+    await id('admin');
+    await tx.query('INSERT INTO riders (id) VALUES ($1) ON CONFLICT DO NOTHING', [await id('rider')]);
+
+    const restaurantId = await id('restaurant');
+    const added = await tx.query(
+      `INSERT INTO restaurants (id, lat, lng, allow_custom_items) VALUES ($1, $2, $3, true)
+       ON CONFLICT DO NOTHING`,
+      [restaurantId, lat, lng],
+    );
+    if (added.rowCount) {
+      for (const [name, price] of DEFAULT_MENU) {
+        await tx.query('INSERT INTO menu_items (restaurant_id, name, price) VALUES ($1, $2, $3)',
+          [restaurantId, name, price]);
+      }
+    }
+  });
+}
+
 export interface EvalRequest {
   riders: number;
   restaurants: number;

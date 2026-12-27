@@ -34,6 +34,55 @@ Each service is a folder in `src/services` with its own routes. `SERVICES` picks
 
 **Why one shared database?** Accepting an offer changes the order, the offer and the rider's load together. In one database that is one transaction. In three it needs a saga, with moments where they disagree. The first service to split out fully would be `location`: it has the most traffic and already never touches Postgres when a rider pings.
 
+## Data model
+
+```mermaid
+erDiagram
+  USERS ||--o| RESTAURANTS : "is a"
+  USERS ||--o| RIDERS : "is a"
+  USERS ||--o{ ORDERS : places
+  RESTAURANTS ||--o{ MENU_ITEMS : lists
+  RESTAURANTS ||--o{ ORDERS : prepares
+  RIDERS |o--o{ ORDERS : carries
+  ORDERS ||--|{ ORDER_ITEMS : contains
+  ORDERS ||--o{ ORDER_EVENTS : "history"
+  ORDERS ||--o{ OFFERS : "offered as"
+  RIDERS ||--o{ OFFERS : receives
+  ORDERS ||--o{ PAYMENT_EVENTS : "paid by"
+  ORDERS ||--|| IDEMPOTENCY_KEYS : "created once by"
+  ORDERS {
+    uuid id PK
+    uuid rider_id "null until accepted"
+    text status
+    numeric total
+    int dispatch_round
+    timestamptz promised_at
+  }
+  RIDERS {
+    uuid id PK
+    int capacity
+    int active "accepted orders"
+    int reserved "open offers"
+  }
+  OFFERS {
+    uuid id PK
+    text status "one PENDING, one ACCEPTED per order"
+    int round
+    timestamptz expires_at
+  }
+  PAYMENT_EVENTS {
+    text id PK "the provider's event id"
+    numeric amount
+  }
+  IDEMPOTENCY_KEYS {
+    uuid customer_id PK
+    text key PK
+    text request_hash
+  }
+```
+
+Rider positions are not here on purpose: they live only in Redis. The full schema, with every constraint, is [`001_init.sql`](migrations/001_init.sql).
+
 ## Order states
 
 ```mermaid
@@ -160,6 +209,20 @@ flowchart TD
 ```
 
 The tools take no order id, so no prompt can reach another customer's order. Delay reasons come from rules in [`delay.ts`](src/services/support/delay.ts) and not from the model, so ops gets the same answer every time.
+
+## Trade-offs
+
+| Choice | What it costs | Why it is worth it |
+| --- | --- | --- |
+| Postgres row locks, not Redis locks | Each dispatch holds a database connection for a moment | A Redis lock can expire while its holder is still working; a row lock cannot |
+| One shared database | Services are not fully independent | Accepting an offer is one transaction, not a saga |
+| One live process | A crash takes everything down for a few seconds | It fits the free tier, and Compose shows the split version |
+| Positions only in Redis | A Redis restart forgets where riders are | They ping again within 5 seconds, and Postgres is spared thousands of writes |
+| One offer at a time | An ignored offer costs 30 s | A rider never loses an order they were just shown |
+| Reserving a slot when offering | A silent rider holds a slot for up to 30 s | Every offer a rider sees can be honoured |
+| Payment accepts the order | The restaurant confirms afterwards, or cancels | Works whether a client waits for the restaurant or not |
+| Straight-line ETA | Less exact than a routing service | No outside service to pay for, or to fail |
+| Database near the app | One region | At 60 ms per query, assignment took 58 s under load instead of about 1 s |
 
 ## What was left out
 

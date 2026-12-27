@@ -4,22 +4,42 @@
 
 Order dispatch and live tracking backend for a food delivery app. When food is ready, the nearest free rider gets an offer within seconds. No order can go to two riders, no rider can be overloaded, and the customer watches the rider move live with an ETA.
 
+**Live:** <https://tomato-live-56qo.onrender.com> ([API docs](https://tomato-live-56qo.onrender.com/docs), [health](https://tomato-live-56qo.onrender.com/health/ready))
+
 **Stack:** Node.js 22, TypeScript, Fastify, Postgres, Redis, BullMQ, Zod, Groq.
 **Design:** [ARCHITECTURE.md](ARCHITECTURE.md). **API docs:** `/docs` on the running server.
 
-## What it does
+## Test logins
 
-| Requirement | How |
+`POST /api/auth/login` with one of these. The password is `tomato-demo` for all four. They exist only while `EVAL_MODE=true`.
+
+| Role | Email |
 | --- | --- |
-| Auth and roles | JWT for customer, restaurant, rider and admin; Zod validation; one error format |
-| Order state machine | One transition table; anything not in it returns 409 |
-| Idempotent orders | `Idempotency-Key` per customer, stored in the same transaction as the order |
-| Rider locations | Redis GEO; riders silent for 60 s go offline |
-| Dispatch | BullMQ worker, Postgres row locks, 30 s offers that move to the next rider |
-| Live tracking | Server-Sent Events with status, position and ETA |
-| Payments | HMAC over the raw body, 5 minute window, each event processed once |
-| AI support | Groq tool calling, checked against the database, with a template fallback |
-| Bonus | Batching on one route, surge-aware radius, rate limiting |
+| Customer | `customer@demo.tomato.dev` |
+| Restaurant | `restaurant@demo.tomato.dev` |
+| Rider | `rider@demo.tomato.dev` |
+| Admin | `admin@demo.tomato.dev` |
+
+For many actors at once, use `POST /api/eval/actors`, which returns ready tokens.
+
+## Feature status
+
+Everything below is done and was checked on the live link with `npm run smoke` and `npm run simulate`.
+
+| | Requirement | Status | How | Tested in |
+| --- | --- | --- | --- | --- |
+| M1 | Auth, roles, validation, one error format | Done | JWT, four roles, Zod schemas | `api.test.ts` |
+| M2 | State machine, idempotent creation | Done | One transition table; `Idempotency-Key` stored with the order | `state-machine.test.ts`, `api.test.ts` |
+| M3 | Rider locations, 60 s offline rule | Done | Redis GEO and a last-seen index | `dispatch-races.test.ts` |
+| M4 | Nearest-rider dispatch, 30 s offers | Done | BullMQ worker, Postgres row locks, unique indexes | `dispatch-races.test.ts` |
+| M5 | Live tracking with ETA | Done | Server-Sent Events over Redis pub/sub | `tracking.test.ts`, `eta.test.ts` |
+| M6 | Signed payment webhook | Done | HMAC over the raw body, 5 minute window, event id as primary key | `signature.test.ts`, `api.test.ts` |
+| M7 | AI support, delay reasons for ops | Done | Groq tool calling, checked against the database; rules for delays | `llm.test.ts`, `support.test.ts` |
+| G1 | Integration tests for dispatch races | Done | 15 tests on a real Postgres and Redis | `dispatch-races.test.ts` |
+| G2 | Simulator: 200 orders, 100 riders | Done | `scripts/simulate.ts` | run it yourself, below |
+| Bonus | Batching two orders on one route | Done | Riders already going to that restaurant are asked first | `dispatch-races.test.ts` |
+| Bonus | Surge-aware assignment | Done | Wider search when waiting orders outnumber free slots; `GET /api/ops/surge` | `dispatch-races.test.ts` |
+| Bonus | Rate limiting | Done | Per user, in Redis, with `X-RateLimit-*` headers | `api.test.ts` |
 
 ## Run it
 
@@ -47,7 +67,7 @@ docker compose up --build    # http://localhost:8080/docs
 | `JWT_SECRET` | Signs tokens; at least 16 characters |
 | `WEBHOOK_SECRET` | Shared with the payment provider |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | The one admin account, created at startup |
-| `EVAL_MODE` | `true` turns on `POST /api/eval/actors` |
+| `EVAL_MODE` | `true` turns on `POST /api/eval/actors` and the test logins |
 | `GROQ_API_KEY` | Optional; without it support answers from templates |
 | `SERVICES` | `all`, or a list such as `order,payment` |
 
@@ -107,7 +127,15 @@ npm run simulate -- --url https://your-app.onrender.com --orders 300 --seconds 1
 
 The simulator double-taps every accept, ignores 5% of offers, and fails if any order gets two riders or any rider is overloaded.
 
-**Measured locally**, with the server held to 0.1 CPU (Render's free size) and 4 ms to the database: 300 orders in 2 minutes with 100 riders, all delivered, 0 double assignments, 0 riders over capacity, median 1.1 s from READY to assigned.
+**Measured on the live link** (Render free: 0.1 CPU, 512 MB; Supabase in the same region), 27 December 2026, `--orders 300 --seconds 120`:
+
+| Result | Value |
+| --- | --- |
+| Orders delivered | 300 of 300 |
+| Orders with two riders | 0 |
+| Riders over capacity | 0 |
+| READY to assigned, median | 1.3 s |
+| READY to assigned, 95th percentile | 30.6 s (the 5% of offers ignored on purpose, which must time out) |
 
 ## Deploy
 
@@ -119,3 +147,22 @@ The simulator double-taps every accept, ignores 5% of offers, and fails if any o
 - If a rider disappears after accepting, ops is told (`RIDER_OFFLINE`) but the order is not reassigned.
 - ETA uses straight-line distance with a road factor, not real routes.
 - Anonymous rate limits trust `X-Forwarded-For`, which a caller can fake. Signed-in limits use the user id.
+
+## AI usage log
+
+The challenge allows any AI tool. This is what was used and for what.
+
+| Tool | Used for |
+| --- | --- |
+| Claude | Writing the code, tests, scripts, documentation, audits and fixing the problems below |
+| Groq (`openai/gpt-oss-20b`) | Not a coding tool here: it answers support questions at run time |
+
+Problems that testing found, and what changed:
+
+| Found by | Problem | Fix |
+| --- | --- | --- |
+| Load test with a slow database | Rare deadlock between a new offer and an accept for the same rider | `FOR NO KEY UPDATE` instead of `FOR UPDATE`, and a fixed lock order |
+| The same test | 58 s to assign when the database was 60 ms away | Database moved next to the app; related queries sent together |
+| CPU profiling at 0.1 CPU | Verifying the same token on every ping was costly | Verified tokens are remembered until they expire |
+| Smoke test | A rider waiting at a door made the ETA jump to 56 minutes | Standing still no longer counts as speed |
+| Simulator on the live link | A base URL ending in `/` gave 404s | Extra slashes are accepted |

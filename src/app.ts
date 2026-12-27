@@ -12,7 +12,7 @@ import { dispatchRoutes } from './services/dispatch/routes.js';
 import { identityRoutes } from './services/identity/routes.js';
 import { locationRoutes } from './services/location/routes.js';
 import { orderRoutes } from './services/order/routes.js';
-import { paymentRoutes } from './services/payment/routes.js';
+import { paymentRoutes, webhookDocs } from './services/payment/routes.js';
 import { supportRoutes } from './services/support/routes.js';
 import { trackingRoutes } from './services/tracking/routes.js';
 
@@ -110,7 +110,11 @@ async function addDocs(app: FastifyInstance): Promise<void> {
       info: { title: 'Tomato Live', version: '1.0.0', description: 'Order dispatch and live tracking' },
       components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },
     },
-    transform: jsonSchemaTransform,
+    transform: (route) => jsonSchemaTransform(
+      route.url === '/api/payments/webhook'
+        ? { ...route, schema: { ...route.schema, headers: webhookDocs.headers, body: webhookDocs.body } }
+        : route,
+    ),
   });
   await app.register(swaggerUi, { routePrefix: '/docs' });
 }

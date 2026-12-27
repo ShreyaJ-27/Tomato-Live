@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../src/app.js';
 import { startDispatchWorker } from '../../src/services/dispatch/worker.js';
-import { seedAdmin } from '../../src/services/identity/service.js';
+import { seedAdmin, seedDemoAccounts } from '../../src/services/identity/service.js';
 import { startOfflineSweeper } from '../../src/services/location/sweeper.js';
 import { sign } from '../../src/services/payment/signature.js';
 import { migrate, pool } from '../../src/shared/db.js';
@@ -24,6 +24,7 @@ export async function start(options: { workers?: boolean } = {}): Promise<() => 
   );
   await redis.flushdb();
   await seedAdmin();
+  await seedDemoAccounts();
   app = await buildApp();
   await app.ready();
   const stopWorker = options.workers ? startDispatchWorker() : async () => {};

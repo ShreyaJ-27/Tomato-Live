@@ -1,14 +1,17 @@
 import { buildApp } from './app.js';
 import { startDispatchWorker } from './services/dispatch/worker.js';
 import { dispatchQueue } from './services/dispatch/queue.js';
-import { seedAdmin } from './services/identity/service.js';
+import { seedAdmin, seedDemoAccounts } from './services/identity/service.js';
 import { startOfflineSweeper } from './services/location/sweeper.js';
 import { config } from './shared/config.js';
 import { migrate, pool } from './shared/db.js';
 import { redis, subscriber } from './shared/redis.js';
 
 await migrate();
-if (config.services.includes('identity')) await seedAdmin();
+if (config.services.includes('identity')) {
+  await seedAdmin();
+  if (config.evalMode) await seedDemoAccounts();
+}
 
 const app = await buildApp();
 const stopWorker = config.services.includes('dispatch') ? startDispatchWorker() : async () => {};

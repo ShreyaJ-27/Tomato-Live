@@ -7,6 +7,12 @@ import { errors } from '../../shared/schemas.js';
 import { processPayment } from './payments.js';
 import { verifySignature } from './signature.js';
 
+/** Shown in /docs only. The route checks the raw text itself, after the signature. */
+export const webhookDocs = {
+  headers: z.object({ 'x-signature': z.string().describe('t=<unix seconds>,v1=<hex HMAC-SHA256>') }),
+  get body() { return eventSchema; },
+};
+
 const eventSchema = z.object({
   id: z.string().min(1).max(200),
   type: z.string().min(1),
